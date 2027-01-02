@@ -533,6 +533,19 @@ function loader (registryOrVersion) {
       }
     }
 
+    _toSerializableObject () {
+      const obj = { ...this.json }
+      if (Array.isArray(this.extra) && (!Array.isArray(this.json.extra) || this.extra.length !== this.json.extra.length)) {
+        obj.extra = this.extra.map(entry => entry instanceof ChatMessage ? entry._toSerializableObject() : entry)
+      }
+      return obj
+    }
+
+    toNotch (asNbt = registry.supportFeature('chatPacketsUseNbtComponents')) {
+      const obj = this._toSerializableObject()
+      return asNbt ? jsonToNbt(obj) : JSON.stringify(obj)
+    }
+
     // 1.19 applies chat formatting on the client side. A format string is provided like in C printf
     // syntax, including positional arguments which we poll from the supplied parameters map.
     // For example,
@@ -568,6 +581,46 @@ function processNbtMessage (msg) {
   return json
 }
 module.exports.processNbtMessage = processNbtMessage
+
+function jsonToNbt (val) {
+  if (val && typeof val === 'object' && typeof val._toSerializableObject === 'function') {
+    return jsonToNbt(val._toSerializableObject())
+  }
+  if (typeof val === 'string') return nbt.string(val)
+  if (typeof val === 'boolean') return nbt.byte(val ? 1 : 0)
+  if (typeof val === 'number') {
+    if (Number.isInteger(val) && val >= -2147483648 && val <= 2147483647) {
+      return nbt.int(val)
+    }
+    return nbt.double(val)
+  }
+  if (Array.isArray(val)) {
+    const items = val.filter(v => v !== undefined && v !== null)
+    if (items.length === 0) return nbt.list()
+    const tags = items.map(jsonToNbt)
+    const firstType = tags[0].type
+    if (tags.every(t => t.type === firstType)) {
+      return nbt.list({ type: firstType, value: tags.map(t => t.value) })
+    }
+    const compounds = items.map(item => {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        return jsonToNbt(item).value
+      }
+      return { text: jsonToNbt(String(item)) }
+    })
+    return nbt.list({ type: 'compound', value: compounds })
+  }
+  if (val && typeof val === 'object') {
+    const out = {}
+    for (const [k, v] of Object.entries(val)) {
+      if (v === undefined || v === null) continue
+      out[k] = jsonToNbt(v)
+    }
+    return nbt.comp(out)
+  }
+  return nbt.string(String(val ?? ''))
+}
+module.exports.jsonToNbt = jsonToNbt
 
 const escapeHtml = (unsafe) => unsafe.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#039;')
 const escapeRGB = (unsafe) => `color:rgb(${unsafe.match(/.{2}/g).map(e => parseInt(e, 16)).join(',')})`

@@ -74,7 +74,9 @@ declare class ChatMessage {
    */
   valueOf(): string
 
-  static fromNotch(str: string): ChatMessage
+  static fromNotch(str: string | object): ChatMessage
+
+  toNotch(asNbt?: boolean): string | object
   
   // 1.19+
   static fromNetwork(messageType: number, parameters: Record<string, Object>): ChatMessage
